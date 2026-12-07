@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SENTINELLE - Délestage Togo</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:Arial;background:#050816;color:white;text-align:center;padding-bottom:30px}
+header{background:#0a1230;padding:15px;border-bottom:2px solid #facc15}
+header h1{color:#facc15;font-size:23px}
+header p{font-size:13px;opacity:.8}
+.stats{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;padding:10px}
+.card{flex:1;min-width:120px;background:#111a3d;padding:12px;border-radius:10px}
+.card b{font-size:24px;display:block}
+#map{height:340px;width:100%}
+button{padding:16px;margin:6px;border:none;border-radius:12px;font-weight:bold;font-size:16px;cursor:pointer;width:95%;max-width:500px}
+.rouge{background:#ef4444;color:white}
+.vert{background:#22c55e;color:white}
+.jaune{background:#facc15;color:black}
+.bleu{background:#25D366;color:white}
+.violet{background:#7c3aed;color:white}
+.gris{background:#334155;color:white}
+.box{background:#111a3d;padding:14px;border-radius:12px;max-width:500px;margin:10px auto;text-align:left;line-height:1.6}
+input,textarea,select{width:100%;padding:12px;margin:6px 0;border-radius:10px;border:none;font-size:15px}
+textarea{min-height:70px}
+table{width:100%;max-width:600px;margin:10px auto;border-collapse:collapse;background:#111a3d;font-size:13px}
+th,td{padding:8px;border-bottom:1px solid #2a3a6a;text-align:left}
+th{color:#facc15}
+.alerte{background:#1a234a;padding:12px;margin:8px auto;border-radius:10px;max-width:600px;text-align:left;border-left:5px solid #ef4444}
+.alerte.vert2{border-left-color:#22c55e}
+</style>
+</head>
+<body>
+<header>
+<h1>⚡ SENTINELLE - DÉLESTAGE TOGO</h1>
+<p>Détection réelle par GPS - Date et heure précises - Tout le Togo</p>
+<p id="maPosition">📍 Position : En attente du GPS...</p>
+<p id="heureLive">🕒 --</p>
+</header>
+<div class="stats">
+<div class="card"><b id="cJour">0</b>Aujourd'hui</div>
+<div class="card"><b id="cSemaine">0</b>Cette semaine</div>
+<div class="card"><b id="cMois">0</b>Ce mois</div>
+<div class="card"><b id="c5mois">0</b>5 derniers mois</div>
+</div>
+<button class="gris" onclick="activerGPS()">📍 ACTIVER MON GPS POUR ME LOCALISER</button>
+<button class="jaune" onclick="ouvrirEspaceAutorites()">🏛️ ESPACE AUTORITÉS - VOIR TOUS LES SIGNAUX</button>
+<div id="map"></div>
+<div class="box">
+<b>📍 Ma localisation détectée :</b>
+<div id="lieuDetecte">Aucune position pour le moment.<br>Active le GPS pour détecter ta région, ville, quartier / village.</div>
+</div>
+<div class="box">
+<b>✍️ Ton avis / Ce qui se passe :</b>
+<textarea id="avis" placeholder="Écris ce que tu constates..."></textarea>
+<label>Gravité :</label>
+<select id="gravite">
+<option value="Coupure totale">Coupure totale</option>
+<option value="Coupure partielle">Coupure partielle - Baisse de tension</option>
+<option value="Coupure qui revient et repart">Coupure qui revient et repart</option>
+</select>
+</div>
+<button class="rouge" onclick="preparer('COUPURE')">🔴 SIGNALER : COUPURE - LE COURANT EST PARTI</button>
+<button class="vert" onclick="preparer('RETOUR')">🟢 SIGNALER : RETOUR - LE COURANT EST REVENU</button>
+<div class="box" id="analyse" style="display:none"></div>
+<div id="liste"></div><div class="box" style="text-align:center">
+<b>📢 Canal WhatsApp - Pour tout le monde</b><br>
+<p style="font-size:13px;opacity:.8">Reçois toutes les alertes de coupure en direct</p>
+<button class="bleu" onclick="ouvrirCanal()">📢 REJOINDRE LE CANAL POUR TOUT LE MONDE</button>
+</div>
+<div class="box" style="text-align:center">
+<b>🏛️ Communauté / Groupe - Seulement les admis</b><br>
+<p style="font-size:13px;opacity:.8">Seules les infos officielles passent ici. Accès réservé aux admis.</p>
+<button class="violet" onclick="ouvrirGroupeAutorites()">🏛️ GROUPE AUTORITÉS - SEULEMENT LES ADMIS</button>
+</div>
+<p style="font-size:12px;opacity:.6;margin-top:10px">SENTINELLE © 2026 - Délestage Togo</p>
+<script>
+var LIEN_CANAL = "https://whatsapp.com/channel/0029VbEB4iX6GcGDi5bCio1O";
+var LIEN_GROUPE_AUTORITES = "https://chat.whatsapp.com/DwEIRo7brKbBSdcfbZL3AW";
+var CODE_AUTORITES = "2026";
+var map = L.map('map').setView([8.6,1.2],7);
+L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}').addTo(map);
+var monMarker = null;
+var maPositionData = {lat:null,lon:null,lieu:"Non détecté",region:"",ville:"",quartier:""};
+var enAttente = null;
+setInterval(()=>{ document.getElementById('heureLive').innerHTML = "🕒 " + new Date().toLocaleDateString('fr-FR') + " - " + new Date().toLocaleTimeString('fr-FR'); },1000);
+function activerGPS(){
+if(!navigator.geolocation){ alert("Ton téléphone ne permet pas le GPS"); return; }
+document.getElementById('maPosition').innerHTML = "📍 Recherche GPS... Autorise la localisation.";
+navigator.geolocation.getCurrentPosition(async (pos)=>{
+var lat = pos.coords.latitude;
+var lon = pos.coords.longitude;
+maPositionData.lat = lat; maPositionData.lon = lon;
+map.setView([lat,lon],13);
+if(monMarker) map.removeLayer(monMarker);
+monMarker = L.marker([lat,lon]).addTo(map).bindPopup("📍 Ta position").openPopup();
+document.getElementById('maPosition').innerHTML = "📍 GPS : " + lat.toFixed(5) + " , " + lon.toFixed(5);
+try{
+let r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&accept-language=fr`);
+let d = await r.json();
+let a = d.address || {};
+let ville = a.city || a.town || a.village || a.municipality || "Ville non détectée";
+let quartier = a.suburb || a.neighbourhood || a.quarter || a.hamlet || "Quartier non détecté";
+let region = a.state || a.region || "Région non détectée";
+let pays = a.country || "Togo";
+maPositionData.lieu = quartier + ", " + ville + ", " + region + ", " + pays;
+maPositionData.ville = ville; maPositionData.quartier = quartier; maPositionData.region = region;
+document.getElementById('lieuDetecte').innerHTML = "<b>✅ " + maPositionData.lieu + "</b><br>🌍 Région : " + region + "<br>🏙️ Ville / Village : " + ville + "<br>🏘️ Quartier : " + quartier + "<br>📍 GPS : " + lat.toFixed(5) + " , " + lon.toFixed(5);
+}catch(e){ document.getElementById('lieuDetecte').innerHTML = "GPS trouvé mais nom du lieu non trouvé. Coordonnées : " + lat + " , " + lon; }
+}, ()=>{ alert("Refus du GPS. Active la localisation dans ton téléphone."); });
+}
+function preparer(type){
+if(!maPositionData.lat){ alert("Active d'abord ton GPS pour que l'on sache où tu es exactement."); activerGPS(); return; }
+var maintenant = new Date();
+var avis = document.getElementById('avis').value.trim();
+var gravite = document.getElementById('gravite').value;
+var derniere = JSON.parse(localStorage.getItem('sentinelle_delestage')||"[]");
+var dernierDeMoi = derniere.filter(x=>x.lat==maPositionData.lat && x.type==type).pop();
+var alerteAnalyse = "";
+if(dernierDeMoi){
+var diffMin = (maintenant - new Date(dernierDeMoi.timestamp)) / 60000;
+if(diffMin < 5){ alerteAnalyse = "⚠️ ANALYSE : Tu as déjà signalé la même chose il y a " + Math.round(diffMin) + " min au même endroit. Vérifie avant de renvoyer.<br>"; }
+}
+if(!avis){ alerteAnalyse += "ℹ️ ANALYSE : Tu n'as pas mis d'avis. Tu peux en ajouter un, c'est mieux pour les autres.<br>"; }
+enAttente = {type:type, avis:avis, gravite:gravite, timestamp:maintenant.toISOString(), date:maintenant.toLocaleDateString('fr-FR'), heure:maintenant.toLocaleTimeString('fr-FR'), lieu:maPositionData.lieu, region:maPositionData.region, ville:maPositionData.ville, quartier:maPositionData.quartier, lat:maPositionData.lat, lon:maPositionData.lon};
+document.getElementById('analyse').style.display="block";
+document.getElementById('analyse').innerHTML = "<b>🔍 ANALYSE AVANT ENVOI - VÉRIFIE :</b><br><br>" + alerteAnalyse + "Type : <b>" + type + "</b><br>📍 Lieu : " + enAttente.lieu + "<br>📅 Date : " + enAttente.date + "<br>🕒 Heure précise : " + enAttente.heure + "<br>⚠️ Gravité : " + gravite + "<br>✍️ Avis : " + (avis || "Aucun avis") + "<br><br><button class='vert' onclick='confirmerEnvoi()'>✅ OUI, C'EST VRAI - ENVOYER</button> <button class='gris' onclick='annuler()'>❌ ANNULER</button>";
+document.getElementById('analyse').scrollIntoView({behavior:'smooth'});
+}
+function annuler(){ enAttente=null; document.getElementById('analyse').style.display="none"; }
+function confirmerEnvoi(){
+if(!enAttente) return;
+var liste = JSON.parse(localStorage.getItem('sentinelle_delestage')||"[]");
+liste.push(enAttente);
+localStorage.setItem('sentinelle_delestage', JSON.stringify(liste));
+var dureeTxt = "";
+if(enAttente.type=="RETOUR"){
+var dernierCoupure = [...liste].reverse().find(x=>x.type=="COUPURE" && x.ville==enAttente.ville);
+if(dernierCoupure){
+var diff = (new Date(enAttente.timestamp) - new Date(dernierCoupure.timestamp)) / 60000;
+var h = Math.floor(diff/60); var m = Math.round(diff%60);
+dureeTxt = " | Durée : " + h + "h " + m + "min";
+}
+}
+L.marker([enAttente.lat,enAttente.lon]).addTo(map).bindPopup("<b>"+enAttente.type+"</b><br>"+enAttente.lieu+"<br>"+enAttente.date+" "+enAttente.heure+dureeTxt);
+document.getElementById('analyse').style.display="none";
+document.getElementById('avis').value="";
+var messageAutorites = "🚨 SENTINELLE - SIGNAL OFFICIEL AUTORITÉS\n\n" + (enAttente.type=="COUPURE" ? "🔴 COUPURE DE COURANT" : "🟢 RETOUR DU COURANT") + "\n" + "📍 Lieu exact : " + enAttente.lieu + "\n" + "🌍 Région : " + enAttente.region + "\n" + "🏙️ Ville / Village : " + enAttente.ville + "\n" + "🏘️ Quartier : " + enAttente.quartier + "\n" + "📅 Date : " + enAttente.date + "\n" + "🕒 Heure précise : " + enAttente.heure + "\n" + "⚠️ Gravité : " + enAttente.gravite + "\n" + "✍️ Avis citoyen : " + (enAttente.avis || "Aucun avis") + dureeTxt + "\n" + "📍 GPS : " + enAttente.lat.toFixed(5) + " , " + enAttente.lon.toFixed(5) + "\n\n" + "Canal public : " + LIEN_CANAL;
+navigator.clipboard.writeText(messageAutorites).then(()=>{
+alert("✅ Signal envoyé dans l'appli !\n\nLe message officiel est copié.\nJe t'ouvre maintenant le GROUPE AUTORITÉS, tu as juste à coller et envoyer.\nSeules les infos passent.");
+window.open(LIEN_GROUPE_AUTORITES, "_blank");
+});
+afficher();
+}
+function ouvrirCanal(){ window.open(LIEN_CANAL, "_blank"); }
+function ouvrirGroupeAutorites(){
+var code = prompt("🏛️ GROUPE AUTORITÉS - Entre le code des admis :");
+if(code === CODE_AUTORITES){ window.open(LIEN_GROUPE_AUTORITES, "_blank"); } else { alert("❌ Code faux. Accès refusé. Réservé aux admis."); }
+}
+function ouvrirEspaceAutorites(){
+var code = prompt("🏛️ ESPACE AUTORITÉS - Entre le code secret :");
+if(code === CODE_AUTORITES){
+var liste = JSON.parse(localStorage.getItem('sentinelle_delestage')||"[]");
+var texte = "🏛️ ESPACE AUTORITÉS - TOUS LES SIGNAUX\n\nTotal signaux : " + liste.length + "\n\n";
+[...liste].reverse().slice(0,20).forEach(x=>{ texte += x.type + " - " + x.ville + " - " + x.quartier + " - " + x.date + " à " + x.heure + "\n"; });
+alert(texte);
+} else { alert("❌ Code faux. Accès refusé. Cet espace est réservé aux autorités."); }
+}
+function afficher(){
+var liste = JSON.parse(localStorage.getItem('sentinelle_delestage')||"[]");
+var maintenant = new Date();
+var debutJour = new Date(maintenant.toLocaleDateString('en-US'));
+var debutSemaine = new Date(maintenant); debutSemaine.setDate(maintenant.getDate() - 7);
+var debutMois = new Date(maintenant.getFullYear(), maintenant.getMonth(), 1);
+var debut5mois = new Date(maintenant.getFullYear(), maintenant.getMonth()-5, 1);
+var coupures = liste.filter(x=>x.type=="COUPURE");
+document.getElementById('cJour').innerHTML = coupures.filter(x=>new Date(x.timestamp) >= debutJour).length;
+document.getElementById('cSemaine').innerHTML = coupures.filter(x=>new Date(x.timestamp) >= debutSemaine).length;
+document.getElementById('cMois').innerHTML = coupures.filter(x=>new Date(x.timestamp) >= debutMois).length;
+document.getElementById('c5mois').innerHTML = coupures.filter(x=>new Date(x.timestamp) >= debut5mois).length;
+var html = "<h3 style='margin:15px'>📋 Historique en direct - Partagé par tous</h3>";
+if(liste.length==0){ html += "<p style='opacity:.7'>Aucun signalement pour le moment. Sois le premier à signaler.</p>"; }
+[...liste].reverse().forEach(x=>{
+html += `<div class="alerte ${x.type=="RETOUR"?"vert2":""}"><b>${x.type=="COUPURE"?"🔴 COUPURE":"🟢 RETOUR"} - ${x.ville}</b><br>📍 ${x.lieu}<br>📅 ${x.date} à ${x.heure}<br>⚠️ ${x.gravite}<br>✍️ Avis : ${x.avis || "Aucun avis"}</div>`;
+});
+html += "<h3 style='margin:15px'>📊 Tableau complet</h3><table><tr><th>Ville</th><th>Quartier</th><th>Type</th><th>Date</th><th>Heure</th></tr>";
+[...liste].reverse().forEach(x=>{ html += `<tr><td>${x.ville}</td><td>${x.quartier}</td><td>${x.type}</td><td>${x.date}</td><td>${x.heure}</td></tr>`; });
+html += "</table>";
+document.getElementById('liste').innerHTML = html;
+}
+afficher();
+</script>
+</body>
+</html>
