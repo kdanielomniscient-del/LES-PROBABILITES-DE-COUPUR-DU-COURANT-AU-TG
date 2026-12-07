@@ -37,7 +37,7 @@ th{color:#facc15}
 <header>
 <h1>⚡ SENTINELLE - DÉLESTAGE TOGO</h1>
 <p>Détection réelle par GPS - Date et heure précises - Tout le Togo</p>
-<p id="maPosition">📍 Position : En attente du GPS...</p>
+<p id="maPosition">📍 Détection automatique en cours...</p>
 <p id="heureLive">🕒 --</p>
 </header>
 <div class="stats">
@@ -46,12 +46,13 @@ th{color:#facc15}
 <div class="card"><b id="cMois">0</b>Ce mois</div>
 <div class="card"><b id="c5mois">0</b>5 derniers mois</div>
 </div>
-<button class="gris" onclick="activerGPS()">📍 ACTIVER MON GPS POUR ME LOCALISER</button>
+<button class="gris" onclick="activerGPS()">📍 MA POSITION - Détection automatique</button>
+<p style="font-size:12px;opacity:.7">Si ta localisation est activée, ta position se détecte toute seule à l'ouverture. Si elle est coupée, l'appli va te le signaler.</p>
 <button class="jaune" onclick="ouvrirEspaceAutorites()">🏛️ ESPACE AUTORITÉS - VOIR TOUS LES SIGNAUX</button>
 <div id="map"></div>
 <div class="box">
 <b>📍 Ma localisation détectée :</b>
-<div id="lieuDetecte">Aucune position pour le moment.<br>Active le GPS pour détecter ta région, ville, quartier / village.</div>
+<div id="lieuDetecte">Détection automatique en cours...<br>Si ta localisation est activée, ton lieu va apparaître ici tout seul.</div>
 </div>
 <div class="box">
 <b>✍️ Ton avis / Ce qui se passe :</b>
@@ -87,17 +88,25 @@ var monMarker = null;
 var maPositionData = {lat:null,lon:null,lieu:"Non détecté",region:"",ville:"",quartier:""};
 var enAttente = null;
 setInterval(()=>{ document.getElementById('heureLive').innerHTML = "🕒 " + new Date().toLocaleDateString('fr-FR') + " - " + new Date().toLocaleTimeString('fr-FR'); },1000);
+
+// DÉTECTION AUTOMATIQUE CORRIGÉE
 function activerGPS(){
-if(!navigator.geolocation){ alert("Ton téléphone ne permet pas le GPS"); return; }
-document.getElementById('maPosition').innerHTML = "📍 Recherche GPS... Autorise la localisation.";
-navigator.geolocation.getCurrentPosition(async (pos)=>{
+var zone = document.getElementById('maPosition');
+zone.innerHTML = "📍 Détection automatique de ta position...";
+if(!navigator.geolocation){
+zone.innerHTML = "❌ Ton téléphone ne permet pas le GPS. Active la localisation.";
+detectionParInternet();
+return;
+}
+navigator.geolocation.getCurrentPosition(
+async (pos)=>{
 var lat = pos.coords.latitude;
 var lon = pos.coords.longitude;
 maPositionData.lat = lat; maPositionData.lon = lon;
-map.setView([lat,lon],13);
+map.setView([lat,lon],14);
 if(monMarker) map.removeLayer(monMarker);
-monMarker = L.marker([lat,lon]).addTo(map).bindPopup("📍 Ta position").openPopup();
-document.getElementById('maPosition').innerHTML = "📍 GPS : " + lat.toFixed(5) + " , " + lon.toFixed(5);
+monMarker = L.marker([lat,lon]).addTo(map).bindPopup("📍 Ta position exacte").openPopup();
+zone.innerHTML = "✅ Position détectée automatiquement : " + lat.toFixed(5) + " , " + lon.toFixed(5);
 try{
 let r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&accept-language=fr`);
 let d = await r.json();
@@ -109,11 +118,46 @@ let pays = a.country || "Togo";
 maPositionData.lieu = quartier + ", " + ville + ", " + region + ", " + pays;
 maPositionData.ville = ville; maPositionData.quartier = quartier; maPositionData.region = region;
 document.getElementById('lieuDetecte').innerHTML = "<b>✅ " + maPositionData.lieu + "</b><br>🌍 Région : " + region + "<br>🏙️ Ville / Village : " + ville + "<br>🏘️ Quartier : " + quartier + "<br>📍 GPS : " + lat.toFixed(5) + " , " + lon.toFixed(5);
-}catch(e){ document.getElementById('lieuDetecte').innerHTML = "GPS trouvé mais nom du lieu non trouvé. Coordonnées : " + lat + " , " + lon; }
-}, ()=>{ alert("Refus du GPS. Active la localisation dans ton téléphone."); });
+}catch(e){
+document.getElementById('lieuDetecte').innerHTML = "GPS trouvé : " + lat + " , " + lon;
 }
+},
+(erreur)=>{
+if(erreur.code === 1){
+zone.innerHTML = "⚠️ Ta localisation est coupée. Active la localisation dans ton téléphone, puis reviens.";
+document.getElementById('lieuDetecte').innerHTML = "⚠️ Localisation non activée.<br>Va dans Paramètres > Localisation > Activé, puis actualise la page.";
+alert("⚠️ Ta localisation n'est pas activée.\nActive-la dans ton téléphone et rouvre l'appli.");
+} else if(erreur.code === 3){
+zone.innerHTML = "⏳ GPS trop lent, j'essaie par internet...";
+detectionParInternet();
+} else {
+zone.innerHTML = "⚠️ GPS indisponible, j'essaie par internet...";
+detectionParInternet();
+}
+},
+{enableHighAccuracy:true, timeout:10000, maximumAge:0}
+);
+}
+async function detectionParInternet(){
+try{
+let r = await fetch('https://ipapi.co/json/');
+let d = await r.json();
+if(d.latitude && d.longitude){
+maPositionData.lat = d.latitude; maPositionData.lon = d.longitude;
+maPositionData.ville = d.city || "Ville non détectée";
+maPositionData.region = d.region || "Région non détectée";
+maPositionData.quartier = "Quartier non détecté par internet";
+maPositionData.lieu = maPositionData.quartier + ", " + maPositionData.ville + ", " + maPositionData.region + ", Togo";
+map.setView([d.latitude, d.longitude],11);
+document.getElementById('maPosition').innerHTML = "📍 Position par internet : " + d.latitude + " , " + d.longitude;
+document.getElementById('lieuDetecte').innerHTML = "<b>✅ " + maPositionData.lieu + "</b><br>⚠️ Détection par internet, moins précise que le GPS. Active le GPS pour plus de précision.";
+}
+}catch(e){ document.getElementById('maPosition').innerHTML = "❌ Impossible de te localiser. Vérifie ta connexion."; }
+}
+// LANCEMENT AUTOMATIQUE DÈS QUE LA PAGE S'OUVRE
+window.addEventListener('load', ()=>{ setTimeout(()=>{ activerGPS(); }, 500); });
 function preparer(type){
-if(!maPositionData.lat){ alert("Active d'abord ton GPS pour que l'on sache où tu es exactement."); activerGPS(); return; }
+if(!maPositionData.lat){ alert("Je n'ai pas encore ta position. Active ta localisation, j'attends 2 secondes et je réessaie."); activerGPS(); return; }
 var maintenant = new Date();
 var avis = document.getElementById('avis').value.trim();
 var gravite = document.getElementById('gravite').value;
